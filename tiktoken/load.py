@@ -3,25 +3,38 @@ from __future__ import annotations
 import base64
 import hashlib
 import os
+import urllib.parse
 
 
 def read_file(blobpath: str) -> bytes:
-    if not blobpath.startswith("http://") and not blobpath.startswith("https://"):
-        try:
-            import blobfile
-        except ImportError as e:
-            raise ImportError(
-                "blobfile is not installed. Please install it by running `pip install blobfile`."
-            ) from e
-        with blobfile.BlobFile(blobpath, "rb") as f:
+    # convert file:// URI to local file path
+    if blobpath.startswith("file://"):
+        parsed = urllib.parse.urlparse(blobpath)
+        if parsed.hostname and parsed.hostname != "localhost":
+            # must be None, empty, or localhost
+            raise ValueError(f"invalid file URI {blobpath}")
+        blobpath = urllib.parse.unquote(parsed.path)
+
+    if "://" not in blobpath:  # a path without :// is a local path
+        with open(blobpath, "rb") as f:
             return f.read()
 
-    # avoiding blobfile for public files helps avoid auth issues, like MFA prompts.
-    import requests
+    if blobpath.startswith(("http://", "https://")):
+        # avoiding blobfile for public files helps avoid auth issues, like MFA prompts.
+        import requests
 
-    resp = requests.get(blobpath)
-    resp.raise_for_status()
-    return resp.content
+        resp = requests.get(blobpath)
+        resp.raise_for_status()
+        return resp.content
+
+    try:
+        import blobfile
+    except ImportError as e:
+        raise ImportError(
+            "blobfile is not installed. Please install it by running `pip install blobfile`."
+        ) from e
+    with blobfile.BlobFile(blobpath, "rb") as f:
+        return f.read()
 
 
 def check_hash(data: bytes, expected_hash: str) -> bool:
